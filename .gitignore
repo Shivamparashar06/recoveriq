@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Testing / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# ---------------------------------------------------------------------------
+# Nested duplicate copy of this project (identical to the repo root). Excluded
+# so it never lands in version control.
+# ---------------------------------------------------------------------------
+/recoveriq/
+
+# ---------------------------------------------------------------------------
+# Generated data: decision logs + audit trail, ~8 MB of CSV. Fully reproducible
+# with `make all`, so it stays out of version control.
+# ---------------------------------------------------------------------------
+data/*.csv
+!data/.gitkeep
+
+# ---------------------------------------------------------------------------
+# results/ IS committed on purpose (~1.6 MB): the charts, the self-contained
+# dashboard.html, and the summary files. This lets a reviewer read the results
+# and open the dashboard straight from a fresh clone, without installing
+# anything or running the pipeline. Everything here is still regenerable with
+# `make all` — committing it is a convenience for readers, not a source of truth.
+# ---------------------------------------------------------------------------
+!results/.gitkeep

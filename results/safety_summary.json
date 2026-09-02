@@ -1,0 +1,21 @@
+{
+  "n_events": 5000,
+  "n_overrides": 107,
+  "override_rate_pct": 2.14,
+  "overrides_by_rule": {
+    "customer_on_do_not_contact_list": 36,
+    "below_min_amount_for_human": 58,
+    "below_min_amount_for_discount": 8,
+    "contact_frequency_cap_reached": 7
+  },
+  "do_not_contact_customers": 31,
+  "net_revenue_guarded": 1518627.95,
+  "net_revenue_unguarded": 1446302.01,
+  "cost_of_safety_rs": -72325.94,
+  "cost_of_safety_pct": -5.0,
+  "cost_of_safety_note": "**no** net revenue cost \u2014 in fact +\u20b972,326 (5.0%): the guardrails block low-value spends the greedy learner sometimes explores, so safety more than pays for itself here",
+  "recovery_rate_guarded_pct": 38.56,
+  "recovery_rate_unguarded_pct": 37.1,
+  "audit_chain_verified": true,
+  "audit_rows": 5000
+}

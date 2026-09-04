@@ -38,3 +38,16 @@ jobs:
           python safety_demo.py
           python build_dashboard.py
           test -f results/dashboard.html
+
+      - name: Smoke-test the agent layer
+        run: |
+          python agent_demo.py
+          test -f results/agent_trace.md
+          test -f results/agent_trace.json
+          test -f results/agent_audit.csv
+
+      - name: Verify the agent's audit chain from disk
+        run: |
+          python -c "from src.safety import AuditTrail; \
+            assert AuditTrail.verify_csv('results/agent_audit.csv'), 'audit chain broken'; \
+            print('agent audit chain verified')"

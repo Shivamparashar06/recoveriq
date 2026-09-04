@@ -32,7 +32,7 @@ A hard budget turns this from a plain contextual bandit into **bandit-with-knaps
 I handle it with a **Lagrangian shadow price λ** — the price of one rupee of budget. Instead of scoring an action by expected net value `p·amount − cost`, I score it by `p·amount − (1+λ)·cost`. λ is learned **online by dual ascent**: I track the target spend rate (budget ÷ number of events) and, whenever I'm spending faster than that pace, I nudge λ *up*, which suppresses expensive actions; when I'm under-pacing, I nudge λ *down* and open up. This paces spend smoothly across the whole stream and naturally reserves human outreach and discounts for the high-value payments that clear the higher bar. **Ablating λ costs ~35% of net revenue** — it's the single most important piece.
 
 ### How do you know it's actually learning, and not just lucky?
-**Regret.** I measure cumulative regret against a feasible oracle. RecoverIQ's regret curve **bends and flattens after roughly 1,000 events** — the signature of a policy that has learned and is now mostly exploiting. Every baseline (random, fixed retry) accrues regret **linearly**, forever, because they never improve. I also watch λ converge from 0 up to ~5.9, the oracle's optimal price. And it's stable across five seeds (₹1.38M–1.55M), so it's not one lucky draw.
+**Regret.** I measure cumulative regret against a feasible oracle. RecoverIQ's regret curve **bends and flattens after roughly 1,000 events** — the signature of a policy that has learned and is now mostly exploiting. Every baseline (random, fixed retry) accrues regret **linearly**, forever, because they never improve. I also watch λ, which climbs from 0 and settles around **4.2** against the oracle's optimal **5.9** — the right region, and it paces spend correctly, but it's honestly *not* full convergence and it's part of the remaining gap to oracle. And it's stable across five seeds (₹1.38M–1.55M), so it's not one lucky draw.
 
 ### Talk me through exploration vs exploitation here specifically.
 It's automatic and driven by posterior uncertainty. Early on, or on a rarely-seen context, each arm's posterior is wide, so the *sampled* probabilities vary a lot run-to-run — RecoverIQ tries different actions and gathers evidence. As an arm accumulates outcomes in a region of context space, its posterior there tightens, sampling becomes near-deterministic, and it exploits. I never set an explicit explore rate; Thompson Sampling ties the amount of exploration to how much is still genuinely unknown.
@@ -110,6 +110,34 @@ Three, stated plainly. **(1)** The environment is **synthetic** — hand-designe
 
 ---
 
+## The agent layer
+
+### What does the agent layer add that the bandit didn't do?
+The bandit **decides**; it never **acts**. `evaluate.py` picks an action id and immediately asks the environment what would have happened — nothing composes a message, creates a payment link, schedules anything, or records what was sent to whom. The agent layer closes that gap with seven visible steps per payment: **OBSERVE → DECIDE → GUARDRAIL → SCHEDULE → COMPOSE → EXECUTE → OUTCOME**. The interesting part isn't the plumbing, it's that three of those steps can *overrule the model*: the guardrail can refuse the action, the scheduler can delay it, and the composer can only say what a registered template already says.
+
+### How much did the agent layer improve recovery?
+**I don't claim a number, and that's deliberate.** There's no real customer in the loop — outcomes come from the same synthetic environment the model was evaluated on, and that environment has **no notion of payday**, so it literally cannot measure whether payday-aware timing helps. The shift demonstrates *what the agent does and refuses to do*, not uplift. Establishing uplift needs a live A/B test on real traffic. If I quoted a percentage here I'd be making it up.
+
+### Then why build the timing logic at all, if you can't measure it?
+Because the mechanism is the deliverable and the reasoning is checkable even when the outcome isn't. `insufficient_funds` is a cash-flow state, not a permanent one — in India salaries land around the 1st, so a retry on the 28th fights an empty account while the same retry on the 1st doesn't. That's a domain claim a Razorpay reviewer can evaluate on its merits. What I'd *never* do is dress it up as validated: these are **hand-set rules, not a learned model.** A learned timing policy — predict P(recover | when) and pick the send time — is the obvious next step, and calling a rule a model would be dishonest.
+
+### Why templates instead of having an LLM write the messages?
+Two reasons, and the compliance one comes first. Under India's DLT regime, transactional message content is sent against templates **registered with the operator**, so a dunning system can't invent text at send time even if you wanted it to. That constraint turns out to be a feature: every outbound message carries a stable `template_id`, only approved slots vary, and a **hallucinated amount becomes structurally impossible**. There's a test that re-renders every sent message from the registry and requires an exact match, so the agent provably cannot originate text. 40 templates cover five failure families across four channels.
+
+### Your Hindi templates aren't in Hindi script.
+Correct, and they're tagged `hi-Latn` rather than `hi` for exactly that reason — BCP 47 for Hindi in Latin script. It's an encoding constraint: an SMS in GSM-7 carries 160 characters, but **one Devanagari codepoint flips the whole message to UCS-2 and drops the limit to 70**, turning a one-part dunning SMS into three billable parts. Indian transactional SMS is overwhelmingly romanized for that reason. Two tests enforce it — no template may contain a Devanagari codepoint, and every SMS body must fit one segment. Devanagari *is* the right call on WhatsApp and email where no such limit applies; those are English-only today, and that's a gap I'd name rather than paper over.
+
+### Is there an LLM in the loop?
+**No.** Nothing in the agent path calls an LLM, which is why the whole run is deterministic and offline — same seed, byte-identical trace. What I did do is publish the eight tool specs in **function-calling shape** (`src.agent.TOOL_SPECS`), so an LLM planner *could* choose tools instead of the fixed per-action plans, with the guardrail and audit layers still underneath it. That's a design property, not a shipped feature, and I'd describe it that way.
+
+### How do you know the agent layer didn't quietly change your headline numbers?
+Because it doesn't touch them: the layer is **additive only** — four new files plus tests, and no existing module was edited. That's testable, so there's a test for it: `test_agent_does_not_mutate_the_core_pipeline_numbers` runs the canonical evaluation, runs a full agent shift, re-runs the evaluation, and asserts the net revenue is identical. Two related traps I hit and had to solve *without* touching the core: the event generator draws failure type and payment method independently (so a card failure can land on a UPI payment — fixed inside the messaging layer with an instrument-neutral family, not by editing `data.py`), and there's no day-of-month field (so `assign_day_of_month` derives one by hashing the event id, deliberately kept out of `data.py`).
+
+### The agent runs on a different stream than the model trained on — why?
+Two reasons. Methodologically it's just better: the agent is judged on **400 previously-unseen failed payments** (held-out stream, different seed), not replayed on its own training data. Practically, after `run_policy` spends the full ₹25,000 the only affordable action left is `no_action`, so every demo decision would have been trivially "do nothing" — the agent needs its own execution budget (₹4,000) to have real choices to make.
+
+---
+
 ## Cheat-sheet — numbers on the tip of your tongue
 
 **Setup:** 5,000 synthetic failed payments · shared budget **₹25,000** · seed 42 (stable across seeds 7/99/123/2024) · common random numbers · regret vs a feasible (budget-constrained) oracle.
@@ -119,7 +147,7 @@ Three, stated plainly. **(1)** The environment is **synthetic** — hand-designe
 | Policy | Net revenue | Incremental | Recovery rate | Budget spent | Net per ₹ | % of oracle |
 |---|---|---|---|---|---|---|
 | **RecoverIQ (TS)** | **₹1.45M** (1,446,302) | ₹1,175,629 | **37.1%** | 25,000 | 57.9 | **80.3%** |
-| Oracle (feasible) | ₹1.80M (1,801,576) | ₹1,530,903 | 44.0% | 24,935 | 72.3 | 100% |
+| Oracle (feasible) | ₹1.80M (1,801,576) | ₹1,530,903 | 44.0% | 24,934 | 72.3 | 100% |
 | Fixed Retry | ₹0.82M (823,489) | ₹552,816 | 21.5% | 10,000 | 82.3 | 45.7% |
 | Random | ₹0.41M (407,069) | ₹136,395 | 11.9% | 25,000 | 16.3 | 22.6% |
 | Do Nothing | ₹0.27M (270,673) | — | 7.0% | 0 | — | 15.0% |
@@ -128,9 +156,11 @@ Three, stated plainly. **(1)** The environment is **synthetic** — hand-designe
 - **~75% more** net revenue than "just retry"; **3.5×** Random; **80.3%** of a probability-omniscient oracle — learned from zero.
 - Across 5 seeds: **₹1.38M–1.55M**, **36–40%** recovery, **~1.7×** Fixed Retry.
 - Regret **bends and flattens after ~1,000 events**; baselines are linear.
-- Learned **λ climbs from 0 → ~5.9** (the oracle's optimal price).
+- Learned **λ climbs from 0 → ~4.2**; the oracle's optimal price is **~5.9**. It lands in the right region and paces spend correctly (all ₹25,000 used, none of it front-loaded), but it does **not** fully converge to the oracle's price — part of the 19.7% gap to oracle. Do not claim convergence.
 - Turning **λ-adaptation OFF costs ~35%** of net revenue — load-bearing.
 - The bug fix: shadow price λ took net revenue **~₹0.57M → ~₹1.45M**.
 - Fixed Retry's net-per-rupee (82.3) *beats* RecoverIQ's (57.9) — it only takes free wins; RecoverIQ spends for far more absolute revenue. Right trade for a revenue goal.
 
 **Architecture in one breath:** 7 actions (no_action ₹0, retry_now ₹2, retry_smart_delay ₹3, sms_nudge ₹5, email_nudge ₹1.5, offer_discount ₹40, human_outreach ₹90) · 7 failure types · context = failure type, amount, prior retries, segment, method, hour · contextual **Thompson Sampling**, per-arm online **Bayesian logistic regression** with diagonal-Gaussian posterior via **streaming Laplace** · budget = **bandit-with-knapsacks**, priced by shadow price **λ** learned by **dual ascent** · score = `p·amount − (1+λ)·cost`.
+
+**Agent-layer numbers (a representative shift — behaviour, not uplift):** 400 previously-unseen payments · held-out stream, own ₹4,000 budget · **501** tool calls · **29** guardrail overrides · **17** quiet-hours deferrals · **13** payday-aware waits · **40** registered templates (5 families × 4 channels; `en`/`hi-Latn`/`hinglish` on SMS + WhatsApp, English-only on email + voice) · **8** simulated tools · **93** tests total (44 core + 49 agent) · runs in **~2s**, no network, no API key, no LLM · audit chain verified.

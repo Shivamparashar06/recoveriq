@@ -26,7 +26,8 @@ COPY . .
 RUN python evaluate.py && \
     python explain.py && \
     python safety_demo.py && \
-    python build_dashboard.py
+    python build_dashboard.py && \
+    python agent_demo.py
 
 EXPOSE 8501
 

@@ -52,7 +52,7 @@ Same 5,000 failed payments. Same ₹25,000 budget. Every policy evaluated on the
 
 Headline: **₹1.45M net revenue — about 75% more than just retrying, 3.5× random, and 80% of an oracle that already knows the true recovery probabilities — all learned from zero.** This holds across five random seeds (₹1.38M–1.55M, 36–40% recovery, consistently ~1.7× Fixed Retry).
 
-And you can *watch* it learn: cumulative regret bends and flattens after about 1,000 payments, while the baselines accrue regret in a straight line forever. The learned λ climbs from zero and settles right near the oracle's optimal value of about 5.9.
+And you can *watch* it learn: cumulative regret bends and flattens after about 1,000 payments, while the baselines accrue regret in a straight line forever. The learned λ climbs from zero and settles around 4.2, against the oracle's optimal price of about 5.9 — the right region, and it paces the budget correctly, but it doesn't fully close on the oracle's price, and that's part of the remaining gap.
 
 **One honest nuance I love talking about:** Fixed Retry actually has a *higher* net-per-rupee than RecoverIQ — 82.3 versus 57.9 — because retrying is nearly free, so it only ever scoops up the cheap "free lunch" wins. RecoverIQ *deliberately* spends budget on harder, higher-value recoveries, trading a bit of efficiency ratio for **far more absolute revenue.** When the goal is total recovered revenue, that's exactly the right trade — and knowing *why* it's the right trade is the point.
 
@@ -65,10 +65,21 @@ The flow is short and it tells the whole story:
 3. **Click into a single decision** — see the context, every action's estimated probability and expected net value, and which one was chosen.
 4. **Read the AI explanation** — a plain-English "why this action" grounded in the model's *real* estimated numbers — no invented figures.
 5. **Open the safety & audit panel** — the guardrails that fired and the hash-chained audit entry for that exact decision.
+6. **Run `agent_demo.py`** — and watch it actually *do* the thing, including the moment it refuses to.
+
+## [4:00–4:15] Deciding isn't acting
+
+Everything so far **decides**. It picks an action id and asks the environment what would have happened. Nothing composes a message, schedules anything, or records what was sent to whom. So there's an execution layer on top — one command, about two seconds, no API key and no network — that runs seven visible steps per payment: observe, decide, **guardrail**, schedule, compose, execute, outcome.
+
+Three things in it are worth thirty seconds each. **It can refuse:** when the model asks for human outreach on a customer who's on the do-not-contact list, the agent doesn't do it, names the rule that stopped it, and falls back. An agent you hand a budget to has to be able to say no. **It decides when, not just what:** insufficient funds on the 28th isn't a permanent state — if payday is inside five days it waits for the money instead of burning a retry on an empty account; issuer downtime gets a backoff; nothing goes out between nine at night and nine in the morning. **It can't write its own text:** every message comes from one of 40 registered templates with an ID, so only approved slots vary and a wrong amount is structurally impossible — which is also just how India's DLT regime works.
+
+All eight tools are simulated and stamped as such. Nothing calls an LLM, which is why the whole run is byte-for-byte reproducible. And the layer is **additive only** — no existing module was touched, so the numbers I just showed you are unchanged and the original 44 tests still pass. There's a regression test that asserts precisely that.
+
+One thing I want to be straight about: that shift **demonstrates behaviour, not uplift.** There's no real customer in the loop, and the synthetic environment has no notion of payday — so I'm not claiming the timing rules lift recovery by any number. Establishing that needs a live A/B test. They're also hand-set rules, not a learned model; a learned timing policy is the obvious next step.
 
 ## [4:15–4:45] Why it's production-credible
 
-This isn't just a notebook with a good number. It ships with **safety guardrails** — cost/benefit floors, minimum-amount thresholds before expensive actions, per-customer contact-frequency caps, a do-not-contact suppression list, and hard caps on human outreach and discounts. It has a **hash-chained, tamper-evident audit trail** of every decision. And it has **explainability, a pytest suite, CI via GitHub Actions, a Dockerfile, and a dashboard.** The guardrails barely dent revenue while making the thing actually deployable — that's the whole point.
+This isn't just a notebook with a good number. It ships with **safety guardrails** — cost/benefit floors, minimum-amount thresholds before expensive actions, per-customer contact-frequency caps, a do-not-contact suppression list, and hard caps on human outreach and discounts. It has a **hash-chained, tamper-evident audit trail** of every decision. And it has **explainability, a 93-test pytest suite, CI via GitHub Actions, a Dockerfile, and a dashboard.** The guardrails barely dent revenue while making the thing actually deployable — that's the whole point.
 
 I'm also candid about limits: the environment is synthetic — realistic and learnable, but not fitted to real data — so the absolute rupee figures are directional. **The methodology is the contribution.** On real data you'd learn the reward model and validate with holdout and off-policy evaluation.
 
